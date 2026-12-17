@@ -80,6 +80,50 @@
     #time { font-size: var(--s3); }
     #ms { font-size: var(--s1); }
 
+    /* Read by screen readers only. */
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    /* The settings menu, as in the apps: at the pointer for a mouse, at the
+       top right for touch, so the clock stays in view. A translucent layer. */
+    #menu {
+      position: fixed;
+      inset: 8px 8px auto auto;
+      margin: 0;
+      padding: 6px;
+      min-width: 12rem;
+      border: 1px solid rgb(255 255 255 / 0.12);
+      border-radius: 14px;
+      background: rgb(40 40 44 / 0.72);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
+      color: #fff;
+      font: 15px/1.2 system-ui, -apple-system, sans-serif;
+      cursor: default;
+    }
+    #menu hr { border: 0; border-top: 1px solid rgb(255 255 255 / 0.12); margin: 4px 8px; }
+    #menu button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 44px;
+      padding: 0 12px 0 8px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      touch-action: manipulation;
+    }
+    #menu button::before { content: ""; width: 1em; text-align: center; }
+    #menu button[aria-checked="true"]::before { content: "✓"; }
+    #menu button:active, #menu button:focus-visible { background: rgb(255 255 255 / 0.14); outline: none; }
+    @media (hover: hover) { #menu button:hover { background: rgb(255 255 255 / 0.14); } }
+    @media (prefers-reduced-transparency: reduce) { #menu { background: rgb(40 40 44); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+    @media (prefers-contrast: more) { #menu { background: #000; border-color: #fff; } }
+
     #wheel {
       position: absolute;
       right: var(--s0);
@@ -95,10 +139,19 @@
     <div id="date" class="t"></div>
     <div id="mid">
       <div id="time" class="t"></div>
-      <div id="ms" class="t"></div>
+      <div id="ms" class="t" aria-hidden="true"></div>
     </div>
     <div id="code" class="t"></div>
     <canvas id="wheel" hidden></canvas>
+  </div>
+  <button id="open" class="sr" popovertarget="menu">Settings</button>
+  <div id="menu" popover role="menu" aria-label="Settings">
+    <button role="menuitemradio" data-mode="0">序 Jo</button>
+    <button role="menuitemradio" data-mode="1">破 Ha</button>
+    <button role="menuitemradio" data-mode="2">急 Kyū</button>
+    <hr>
+    <button role="menuitemcheckbox" id="menuGradient">Gradient</button>
+    <button role="menuitemcheckbox" id="menuWheel">Hue Wheel</button>
   </div>
 
   <script>
@@ -279,10 +332,11 @@
     function set(el, text, hexCells = false) {
       if (el.dataset.text === text) return;
       el.dataset.text = text;
-      el.innerHTML = [...text].map(ch => {
-        if (hexCells && /[0-9A-F]/.test(ch)) return `<span class="x">${ch}</span>`;
-        if (/[0-9]/.test(ch)) return `<span class="d">${ch}</span>`;
-        return `<span>${ch}</span>`;
+      // Screen readers get the whole text once, not character by character.
+      el.innerHTML = `<span class="sr">${text}</span>` + [...text].map(ch => {
+        if (hexCells && /[0-9A-F]/.test(ch)) return `<span class="x" aria-hidden="true">${ch}</span>`;
+        if (/[0-9]/.test(ch)) return `<span class="d" aria-hidden="true">${ch}</span>`;
+        return `<span aria-hidden="true">${ch}</span>`;
       }).join('');
     }
 
@@ -390,12 +444,44 @@
 
     // ---- Input -------------------------------------------------------------
 
+    const setMode = i => log('mode', ['jo', 'ha', 'kyu'][mode = i]);
+    const toggleGradient = () => log('gradient', gradient = !gradient);
+    const toggleWheel = () => log('hue_wheel', !(canvas.hidden = !canvas.hidden));
+
     addEventListener('keydown', e => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const i = KEYS.findIndex(k => k.includes(e.code));
-      if (i >= 0) log('mode', ['jo', 'ha', 'kyu'][mode = i]);
-      else if (e.code === 'KeyG') log('gradient', gradient = !gradient);
-      else if (e.code === 'KeyH') log('hue_wheel', !(canvas.hidden = !canvas.hidden));
+      if (i >= 0) setMode(i);
+      else if (e.code === 'KeyG') toggleGradient();
+      else if (e.code === 'KeyH') toggleWheel();
+    });
+
+    // Tap or click anywhere for the menu, the only way to change settings
+    // without a keyboard. A tap outside an open menu only closes it.
+    const menu = document.getElementById('menu');
+    let wasOpen = false;
+    addEventListener('pointerdown', () => { wasOpen = menu.matches(':popover-open'); }, true);
+    addEventListener('pointerup', e => {
+      if (wasOpen || menu.contains(e.target)) return;
+      const mouse = e.pointerType === 'mouse';
+      menu.style.left = mouse ? `${Math.min(e.clientX, innerWidth - 216)}px` : 'auto';
+      menu.style.right = mouse ? 'auto' : '8px';
+      menu.style.top = mouse ? `${Math.min(e.clientY, innerHeight - 300)}px` : '8px';
+      menu.showPopover();
+    });
+    menu.addEventListener('beforetoggle', e => {
+      if (e.newState !== 'open') return;
+      menu.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-checked', +b.dataset.mode === mode));
+      document.getElementById('menuGradient').setAttribute('aria-checked', gradient);
+      document.getElementById('menuWheel').setAttribute('aria-checked', !canvas.hidden);
+    });
+    menu.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.mode) setMode(+b.dataset.mode);
+      else if (b.id === 'menuGradient') toggleGradient();
+      else toggleWheel();
+      menu.hidePopover();
     });
 
     // Report a setting change to Google Analytics, named as in the apps.
