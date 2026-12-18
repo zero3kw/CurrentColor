@@ -444,9 +444,23 @@
 
     // ---- Input -------------------------------------------------------------
 
-    const setMode = i => log('mode', ['jo', 'ha', 'kyu'][mode = i]);
-    const toggleGradient = () => log('gradient', gradient = !gradient);
-    const toggleWheel = () => log('hue_wheel', !(canvas.hidden = !canvas.hidden));
+    // Settings from the URL, for a display that should open as set up:
+    // ?mode=jo|ha|kyu&gradient&wheel. Changes are written back, so the
+    // address can be bookmarked as it is.
+    const MODES = ['jo', 'ha', 'kyu'];
+    const params = new URLSearchParams(location.search);
+    mode = Math.max(0, MODES.indexOf(params.get('mode')));
+    gradient = params.has('gradient');
+    canvas.hidden = !params.has('wheel');
+    function saveUrl() {
+      params.set('mode', MODES[mode]);
+      for (const [key, on] of [['gradient', gradient], ['wheel', !canvas.hidden]]) on ? params.set(key, '') : params.delete(key);
+      history.replaceState(null, '', '?' + params.toString().replace(/=(&|$)/g, '$1'));
+    }
+
+    const setMode = i => { log('mode', MODES[mode = i]); saveUrl(); };
+    const toggleGradient = () => { log('gradient', gradient = !gradient); saveUrl(); };
+    const toggleWheel = () => { log('hue_wheel', !(canvas.hidden = !canvas.hidden)); saveUrl(); };
 
     addEventListener('keydown', e => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
